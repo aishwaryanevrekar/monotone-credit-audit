@@ -7,8 +7,6 @@ better, their predicted risk must never go *up*. This project checks whether
 4 new pretrained "tabular foundation models" (TabPFN, TabICL, TabDPT, Mitra)
 actually obey that rule — and fixes it when they don't, without retraining.
 
-**Full write-up, live results and an interactive demo:** [dashboard →](https://claude.ai/artifact/QRFvrqgvM3fkJZPH9CxtN5)
-
 ## How it works
 
 1. **Audit** — for every late-paying borrower, try every "at least as good"
