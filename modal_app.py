@@ -154,7 +154,7 @@ def run_classical_job(model_name: str, dataset_name: str, seed: int):
 
 @app.function(
     image=image, volumes={DATA_DIR: volume}, gpu="T4", timeout=1800,
-    max_containers=8,
+    max_containers=20,
     secrets=[modal.Secret.from_name("huggingface-secret")],
 )
 def run_foundation_job(model_name: str, dataset_name: str, seed: int):
