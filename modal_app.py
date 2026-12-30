@@ -193,10 +193,9 @@ def run_classical_job(model_name: str, dataset_name: str, seed: int):
 @app.function(
     # L4 has 24GB VRAM vs T4's 16GB (~37% pricier: $0.74/hr vs $0.54/hr) —
     # the real fix for the recurring OOM crashes on the larger datasets.
-    # 3600s: 12 jobs on the larger datasets (Taiwan, Give Me Some Credit)
-    # were hitting the previous 1800s timeout before finishing the
-    # exhaustive audit, not crashing — just genuinely slow.
-    image=image, volumes={DATA_DIR: volume}, gpu="L4", timeout=3600,
+    # 7200s: TabICL on the 2 largest datasets still exceeded 3600s —
+    # consistently the slowest of the 3 models at exhaustive-audit scale.
+    image=image, volumes={DATA_DIR: volume}, gpu="L4", timeout=7200,
     max_containers=20,
     secrets=[modal.Secret.from_name("huggingface-secret")],
 )
