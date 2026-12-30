@@ -8,7 +8,15 @@ import numpy as np
 def _device():
     try:
         import torch
-        return "cuda" if torch.cuda.is_available() else "cpu"
+        if torch.cuda.is_available():
+            # T4 GPUs don't support the flash/mem-efficient attention kernels
+            # PyTorch picks by default (RuntimeError: No available kernel),
+            # so force the slower but universally-supported math kernel.
+            torch.backends.cuda.enable_flash_sdp(False)
+            torch.backends.cuda.enable_mem_efficient_sdp(False)
+            torch.backends.cuda.enable_math_sdp(True)
+            return "cuda"
+        return "cpu"
     except ImportError:
         return "cpu"
 
