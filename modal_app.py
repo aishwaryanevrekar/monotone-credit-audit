@@ -64,9 +64,14 @@ def _run_job(model_name: str, dataset_name: str, seed: int):
     import sys
     sys.path.insert(0, "/root/src")
     from pathlib import Path
+    import json as json_mod
     import numpy as np
     from sklearn.model_selection import train_test_split
     from sklearn.metrics import roc_auc_score
+
+    existing = Path(DATA_DIR) / "results" / f"{model_name}__{dataset_name}__seed{seed}.json"
+    if existing.exists():
+        return json_mod.loads(existing.read_text())
 
     import data_prep
     import models as models_mod
