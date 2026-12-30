@@ -131,18 +131,19 @@ affordably, actually possible.
 | Taiwan Credit Card Default | 🟢 0.0% | 300 |
 | South German Credit | 🟢 0.0% | 223 |
 
-**Phase 2 — foundation models (21 of 27 runs done, 3 seeds averaged each):**
+**Phase 2 — foundation models (complete: 27 of 27 runs, 3 seeds averaged each):**
 
 | Model | German | Give Me Some Credit | Taiwan |
 |---|---|---|---|
 | TabPFN | 🟢 0.5% | 🟢 1.2% | 🔴 36.1% |
 | Mitra | 🟡 2.1% | 🟢 0.0% | 🟡 5.3% |
-| TabICL | 🔴 22.7% | ⏳ running | ⏳ running |
+| TabICL | 🔴 22.7% | 🟢 0.6% | 🔴 33.5% |
 
-TabPFN on the Taiwan dataset stands out — a **36% violation rate**, the highest
-found anywhere in this project. TabICL's last 6 runs (the 2 largest datasets)
-are still in progress on Modal; this table updates as they land. TabDPT was
-excluded — see the note above and the build log.
+The 2 biggest violation rates found anywhere in this project are both on the
+**Taiwan dataset**: **TabPFN at 36.1%** and **TabICL at 33.5%** — two different
+pretrained foundation models, independently, both penalizing paying on time
+for roughly a third of the people tested. TabDPT was excluded — see the note
+above and the build log.
 
 ## 🚀 Running it
 
