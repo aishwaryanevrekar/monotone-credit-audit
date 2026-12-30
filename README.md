@@ -11,15 +11,20 @@
 ![Python](https://img.shields.io/badge/python-3.11-blue?logo=python&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Status](https://img.shields.io/badge/status-active-brightgreen)
-![Models](https://img.shields.io/badge/models-TabPFN%20%7C%20TabICL%20%7C%20TabDPT%20%7C%20Mitra-purple)
+![Models](https://img.shields.io/badge/models-TabPFN%20%7C%20TabICL%20%7C%20Mitra-purple)
 
 </div>
 
 Credit models have a basic rule: if someone's payment history only gets
 better, their predicted risk must never go *up*. This project audits whether
-4 new pretrained **tabular foundation models** — TabPFN, TabICL, TabDPT, Mitra
-— actually obey that rule on real credit data, and repairs them when they
-don't, **with no retraining**.
+pretrained **tabular foundation models** — TabPFN, TabICL, Mitra — actually
+obey that rule on real credit data, and repairs them when they don't,
+**with no retraining**.
+
+> ⚠️ A 4th model, **TabDPT**, was originally in scope but is excluded: it
+> crashed with an unresolved GPU kernel incompatibility (`No available
+> kernel`) on both T4 and L4 cloud GPUs. Documented as a known limitation
+> rather than chased further — see the build log below.
 
 > 🐛 **The bug, in one example:** a borrower missed payments Jan–Mar, then
 > paid on time Apr–Jun, and scores risk `72`. If they'd *also* paid Jan on
@@ -35,7 +40,7 @@ don't, **with no retraining**.
 - 🧑‍⚖️ **Model-risk & compliance auditors** who need a concrete, provable
   monotonicity check — not a hunch — on a model they didn't train.
 - 🔬 **ML researchers** studying failure modes of pretrained, in-context
-  tabular models (TabPFN, TabICL, TabDPT, Mitra) on real-world data.
+  tabular models (TabPFN, TabICL, Mitra) on real-world data.
 - 🎓 **Anyone learning tabular foundation models** — the sections below walk
   through what they are and how this kind of audit works, from scratch.
 
