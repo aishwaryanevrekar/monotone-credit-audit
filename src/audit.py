@@ -123,7 +123,11 @@ def repaired_predict_proba(model_predict_proba, X, monotone_features, monotone_r
             floor, cap = monotone_ranges[col]
             actual = int(row[col])
             lo = actual
-            hi = min(floor + cap, actual + 2)  # also look a little worse than actual
+            # also look a little worse than actual, but never below the person's
+            # own actual value (an outlier above the cap would otherwise make
+            # this range empty, e.g. someone with far more late payments than
+            # the configured cap)
+            hi = max(lo, min(floor + cap, actual + 2))
             grids.append(list(range(lo, hi + 1)))
         n_combos = int(np.prod([len(g) for g in grids]))
         combos = list(itertools.product(*grids))
