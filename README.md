@@ -1,6 +1,8 @@
 <div align="center">
 
-<img src="assets/banner.png" alt="Monotone Credit Audit banner" width="700"/>
+<img src="assets/banner.jpg" alt="Monotone Credit Audit banner" width="700"/>
+
+<sub>Photo by <a href="https://www.pexels.com/@kampus/">Kampus Production</a> on <a href="https://www.pexels.com/photo/6248959/">Pexels</a> (free to use)</sub>
 
 # 🧾 Monotone Credit Audit
 
