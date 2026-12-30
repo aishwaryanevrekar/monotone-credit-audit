@@ -15,6 +15,24 @@
 
 </div>
 
+## 🧩 Problem statement (plain English)
+
+Banks are starting to use new AI models to decide how risky a loan applicant
+is. These models are supposed to follow one simple, common-sense rule:
+**if you behave better, your risk score should never get worse.** Paying
+your bills on time should never count against you.
+
+**This project checks whether that's actually true** for 3 of the newest
+AI models used for this kind of prediction (TabPFN, TabICL, Mitra) — and
+finds real cases where it isn't: the AI model gives someone a *worse* score
+for paying on time than if they'd paid late. On one dataset, this happens
+for over a third of the people tested.
+
+It also builds a fix — one that guarantees this can never happen, without
+needing to retrain the AI model at all (which usually isn't even possible,
+since these models come pretrained and "frozen" from the company that built
+them).
+
 Credit models have a basic rule: if someone's payment history only gets
 better, their predicted risk must never go *up*. This project audits whether
 pretrained **tabular foundation models** — TabPFN, TabICL, Mitra — actually
