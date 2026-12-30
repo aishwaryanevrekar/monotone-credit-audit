@@ -5,6 +5,14 @@ numeric columns (categoricals must already be numeric-encoded by the caller).
 import numpy as np
 
 
+def _device():
+    try:
+        import torch
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except ImportError:
+        return "cpu"
+
+
 class ClassicalModel:
     """Wraps LightGBM / XGBoost / CatBoost / sklearn-style classifiers that
     already expose .fit and .predict_proba."""
@@ -46,7 +54,7 @@ class TabICLModel:
 
     def fit(self, X, y):
         from tabicl import TabICLClassifier
-        self.model = TabICLClassifier(device="cpu", **self.kwargs)
+        self.model = TabICLClassifier(device=_device(), **self.kwargs)
         self.model.fit(X.to_numpy(dtype=float), y.to_numpy())
         self._columns = list(X.columns)
         return self
@@ -68,7 +76,7 @@ class TabPFNModel:
         from tabpfn import TabPFNClassifier
         from tabpfn.constants import ModelVersion
         self.model = TabPFNClassifier.create_default_for_version(ModelVersion.V2)
-        self.model.device = "cpu"
+        self.model.device = _device()
         # TabPFN officially supports at most 10,000 training samples; the two
         # larger datasets here (Taiwan, Give Me Some Credit) exceed that, so
         # subsample down to the supported limit rather than silently erroring.
@@ -90,7 +98,7 @@ class TabDPTModel:
 
     def fit(self, X, y):
         from tabdpt import TabDPTClassifier
-        self.model = TabDPTClassifier(device="cpu")
+        self.model = TabDPTClassifier(device=_device())
         self.model.fit(X.to_numpy(dtype=float), y.to_numpy())
         self._columns = list(X.columns)
         return self
@@ -112,15 +120,22 @@ class MitraModel:
     def fit(self, X, y):
         from autogluon.tabular import TabularDataset, TabularPredictor
         import pandas as pd
+        # Mitra is an in-context transformer, same family as TabPFN/TabICL:
+        # very large training sets blow its context budget, so cap it the
+        # same way.
+        if len(X) > 10_000:
+            X = X.sample(n=10_000, random_state=0)
+            y = y.loc[X.index]
         self._columns = list(X.columns)
         train = X.copy()
         train["__target__"] = y.values
-        self.predictor = TabularPredictor(label="__target__", verbosity=0).fit(
+        self.predictor = TabularPredictor(label="__target__", verbosity=2).fit(
             TabularDataset(train), hyperparameters={"MITRA": {"fine_tune": False}},
             # AutoGluon's memory estimate for Mitra is conservative and refuses to
             # even try on machines with <8GB free RAM; override it since the actual
-            # usage on small tabular data is well within what's available.
-            ag_args_fit={"ag.max_memory_usage_ratio": 3.0},
+            # usage on small tabular data is well within what's available. Also
+            # use the GPU this job is already paying for.
+            ag_args_fit={"ag.max_memory_usage_ratio": 3.0, "num_gpus": 1 if _device() == "cuda" else 0},
         )
         return self
 
