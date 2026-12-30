@@ -15,6 +15,11 @@ def _device():
             torch.backends.cuda.enable_flash_sdp(False)
             torch.backends.cuda.enable_mem_efficient_sdp(False)
             torch.backends.cuda.enable_math_sdp(True)
+            # TabDPT wraps its forward pass in torch.compile, whose compiled
+            # graph can pick a kernel before the above flags are honored.
+            # Disabling the compiler forces the plain eager path instead.
+            import torch._dynamo
+            torch._dynamo.config.disable = True
             return "cuda"
         return "cpu"
     except ImportError:
