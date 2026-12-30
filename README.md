@@ -82,6 +82,27 @@ All public, anonymized, standard ML benchmarks (`data/download_data.py`):
 | 🇹🇼 Taiwan Credit Card Default | 30,000 | UCI |
 | 🇩🇪 South German Credit | 1,000 | UCI |
 
+## ⚙️ MLOps: how this runs at scale
+
+Running 9 models × 3 datasets × 3 seeds (72 jobs) isn't one script on a laptop — it's a small
+cloud pipeline, built with [**Modal**](https://modal.com) (its Python client SDK, `modal-client`,
+is open source, Apache-2.0):
+
+- 🔀 **Parallel job orchestration** — up to 20 cloud GPU containers running simultaneously via
+  `.starmap()`, instead of one job at a time
+- 🧯 **Fault isolation** — one model/dataset combo crashing never kills the other 71; it's
+  reported as data and retried later, not raised as an exception
+- 💾 **Checkpointing** — every result is written to a cloud volume the moment it finishes, so a
+  stopped or restarted run never loses already-completed work
+- 💰 **Cost control** — a hard workspace spend cap enforced at the account level, independent of
+  the code, plus per-job timeouts so nothing runs away
+- 🧹 **Resource cleanup** — GPU memory is explicitly cleared between jobs sharing a container, to
+  stop one job's leftovers from breaking the next
+
+This is the **MLOps** layer of the project: the audit/repair algorithm (`src/audit.py`) is the
+research contribution, and `modal_app.py` is what makes running it at real scale, reliably and
+affordably, actually possible.
+
 ## 📈 Results so far
 
 **Phase 1 — classical models (complete):**
