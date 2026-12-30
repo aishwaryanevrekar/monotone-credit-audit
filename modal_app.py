@@ -87,6 +87,13 @@ def _run_job(model_name: str, dataset_name: str, seed: int):
         Xtr, Xte, ytr, yte = train_test_split(
             X, y, test_size=0.3, random_state=seed, stratify=y
         )
+        if model_name in FOUNDATION_MODELS and len(Xte) > MAX_PEOPLE:
+            # In-context models score every test row in one attention pass,
+            # so a 10k+-row test split (the larger datasets here) OOMs the
+            # GPU even with the training context already capped. Subsample
+            # the test set itself to the same scale as the audit.
+            Xte = Xte.sample(n=MAX_PEOPLE, random_state=seed)
+            yte = yte.loc[Xte.index]
 
         model = models_mod.MODEL_FACTORIES[model_name]()
         model.fit(Xtr, ytr)
