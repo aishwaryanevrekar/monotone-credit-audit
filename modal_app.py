@@ -46,7 +46,11 @@ DATA_DIR = "/data"
 
 DATASETS = ["givemecredit", "taiwan", "german"]
 CLASSICAL_MODELS = ["lightgbm", "xgboost", "catboost", "logistic", "mlp"]
-FOUNDATION_MODELS = ["tabicl", "tabpfn", "tabdpt", "mitra"]
+FOUNDATION_MODELS = ["tabicl", "tabpfn", "mitra"]
+# tabdpt excluded: crashes on every job with "No available kernel" from
+# PyTorch's attention dispatch, on both T4 and L4 GPUs, even with
+# torch.compile disabled — an unresolved GPU kernel incompatibility,
+# documented as a known limitation rather than chased further.
 SEEDS = [0, 1, 2]
 
 # Keeps the exhaustive audit affordable at scale; same caps used in the local smoke test.
