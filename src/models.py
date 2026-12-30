@@ -5,21 +5,42 @@ numeric columns (categoricals must already be numeric-encoded by the caller).
 import numpy as np
 
 
+_sdpa_patched = False
+
+
+def _manual_sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scale=None, **_):
+    """Plain, backend-free replacement for F.scaled_dot_product_attention.
+    T4 GPUs raise "RuntimeError: No available kernel" from every fused
+    backend (flash/mem-efficient/math) for some model shapes here, even with
+    the fused backends explicitly disabled, so bypass the dispatch entirely
+    with the textbook attention formula instead."""
+    import math
+    import torch
+    scale_factor = 1 / math.sqrt(query.size(-1)) if scale is None else scale
+    attn_weight = query @ key.transpose(-2, -1) * scale_factor
+    if is_causal:
+        L, S = query.size(-2), key.size(-2)
+        mask = torch.ones(L, S, dtype=torch.bool, device=query.device).tril(diagonal=0)
+        attn_weight = attn_weight.masked_fill(mask.logical_not(), float("-inf"))
+    if attn_mask is not None:
+        if attn_mask.dtype == torch.bool:
+            attn_weight = attn_weight.masked_fill(attn_mask.logical_not(), float("-inf"))
+        else:
+            attn_weight = attn_weight + attn_mask
+    attn_weight = torch.softmax(attn_weight, dim=-1)
+    if dropout_p > 0.0:
+        attn_weight = torch.dropout(attn_weight, dropout_p, train=True)
+    return attn_weight @ value
+
+
 def _device():
+    global _sdpa_patched
     try:
         import torch
         if torch.cuda.is_available():
-            # T4 GPUs don't support the flash/mem-efficient attention kernels
-            # PyTorch picks by default (RuntimeError: No available kernel),
-            # so force the slower but universally-supported math kernel.
-            torch.backends.cuda.enable_flash_sdp(False)
-            torch.backends.cuda.enable_mem_efficient_sdp(False)
-            torch.backends.cuda.enable_math_sdp(True)
-            # TabDPT wraps its forward pass in torch.compile, whose compiled
-            # graph can pick a kernel before the above flags are honored.
-            # Disabling the compiler forces the plain eager path instead.
-            import torch._dynamo
-            torch._dynamo.config.disable = True
+            if not _sdpa_patched:
+                torch.nn.functional.scaled_dot_product_attention = _manual_sdpa
+                _sdpa_patched = True
             return "cuda"
         return "cpu"
     except ImportError:
