@@ -27,6 +27,16 @@ image = (
         "einx==0.4.3",  # pin: autogluon's resolver was pulling an einx build
                         # incompatible with its own Mitra integration
     )
+    .env({
+        # torch.compile's traced graphs pick GPU attention kernels that T4
+        # doesn't support ("No available kernel") and can hit compiler bugs
+        # on dynamic shapes ("InductorError"); disable it process-wide so
+        # every op (incl. inside tabicl/tabpfn/tabdpt/autogluon) runs eager.
+        "TORCHDYNAMO_DISABLE": "1",
+        # TabPFN's own recommended fix for CUDA OOM on larger test batches:
+        # chunk test-row inference internally instead of one big batch.
+        "TABPFN_MAX_BATCHED_TEST_ROWS": "256",
+    })
     .add_local_dir("src", remote_path="/root/src")
     .add_local_file("data/download_data.py", remote_path="/root/data/download_data.py")
 )
@@ -152,6 +162,23 @@ def _run_job(model_name: str, dataset_name: str, seed: int):
     return out
 
 
+def _run_job_with_cleanup(model_name: str, dataset_name: str, seed: int):
+    # Each container is reused across multiple jobs; without this, one
+    # job's leftover GPU allocations can OOM the next job even though that
+    # job alone would easily fit (seen with TabICL on a 300-row test set).
+    try:
+        return _run_job(model_name, dataset_name, seed)
+    finally:
+        try:
+            import gc
+            import torch
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except ImportError:
+            pass
+
+
 @app.function(
     image=image, volumes={DATA_DIR: volume}, timeout=900, max_containers=6,
 )
@@ -165,7 +192,7 @@ def run_classical_job(model_name: str, dataset_name: str, seed: int):
     secrets=[modal.Secret.from_name("huggingface-secret")],
 )
 def run_foundation_job(model_name: str, dataset_name: str, seed: int):
-    return _run_job(model_name, dataset_name, seed)
+    return _run_job_with_cleanup(model_name, dataset_name, seed)
 
 
 @app.local_entrypoint()
