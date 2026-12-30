@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/banner.png" alt="Monotone Credit Audit banner" width="700"/>
+
 # 🧾 Monotone Credit Audit
 
 **Do today's tabular foundation models punish people for paying on time?**
@@ -23,6 +25,17 @@ don't, **with no retraining**.
 > Higher risk, for behaving better.
 
 ---
+
+## 🎯 Who this is for
+
+- 🏦 **Bank / NBFC risk teams** evaluating whether a tabular foundation model
+  is safe to adopt for credit scoring, before it goes near fair-lending audit.
+- 🧑‍⚖️ **Model-risk & compliance auditors** who need a concrete, provable
+  monotonicity check — not a hunch — on a model they didn't train.
+- 🔬 **ML researchers** studying failure modes of pretrained, in-context
+  tabular models (TabPFN, TabICL, TabDPT, Mitra) on real-world data.
+- 🎓 **Anyone learning tabular foundation models** — the sections below walk
+  through what they are and how this kind of audit works, from scratch.
 
 ## 🧠 What's a "tabular foundation model"?
 
