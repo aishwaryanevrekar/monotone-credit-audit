@@ -1,0 +1,169 @@
+"""Modal deployment for the full monotonicity benchmark.
+
+Cost controls, hard budget $50:
+  - Classical models (CPU) run first, in parallel (cheap, fast) -> cost checkpoint.
+  - Foundation models (GPU) run second, bounded concurrency -> cost checkpoint.
+  - Each job has its own timeout; nothing runs unbounded.
+  - Results are written to a Modal Volume as they complete (checkpointed), so a
+    stopped run never loses already-finished work.
+
+Run with:  modal run modal_app.py
+"""
+import itertools
+import json
+
+import modal
+
+app = modal.App("monotone-credit-audit")
+
+image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("curl")
+    .pip_install(
+        "pandas", "numpy", "scikit-learn", "openpyxl", "xlrd",
+        "lightgbm", "xgboost", "catboost",
+        "tabicl", "tabpfn", "tabdpt",
+        "autogluon.tabular[mitra]",
+    )
+    .add_local_dir("src", remote_path="/root/src")
+    .add_local_file("data/download_data.py", remote_path="/root/data/download_data.py")
+)
+
+volume = modal.Volume.from_name("monotone-credit-audit-data", create_if_missing=True)
+DATA_DIR = "/data"
+
+DATASETS = ["givemecredit", "taiwan", "german"]
+CLASSICAL_MODELS = ["lightgbm", "xgboost", "catboost", "logistic", "mlp"]
+FOUNDATION_MODELS = ["tabicl", "tabpfn", "tabdpt", "mitra"]
+SEEDS = [0, 1, 2]
+
+# Keeps the exhaustive audit affordable at scale; same caps used in the local smoke test.
+MAX_PEOPLE = 300
+MAX_COMBOS = 256
+
+
+@app.function(image=image, volumes={DATA_DIR: volume}, timeout=600)
+def download_datasets():
+    import sys
+    sys.path.insert(0, "/root")
+    sys.path.insert(0, "/root/data")
+    import download_data
+    download_data.RAW = __import__("pathlib").Path(DATA_DIR) / "raw"
+    download_data.main()
+    volume.commit()
+    return "ok"
+
+
+def _json_default(o):
+    if hasattr(o, "item"):  # numpy scalar (int64, float64, ...)
+        return o.item()
+    return str(o)
+
+
+def _run_job(model_name: str, dataset_name: str, seed: int):
+    import sys
+    sys.path.insert(0, "/root/src")
+    from pathlib import Path
+    import numpy as np
+    from sklearn.model_selection import train_test_split
+    from sklearn.metrics import roc_auc_score
+
+    import data_prep
+    import models as models_mod
+    import audit as audit_mod
+
+    data_prep.RAW = Path(DATA_DIR) / "raw"
+
+    X, y, mono, ranges = data_prep.LOADERS[dataset_name]()
+    X = X.fillna(0)
+    Xtr, Xte, ytr, yte = train_test_split(
+        X, y, test_size=0.3, random_state=seed, stratify=y
+    )
+
+    model = models_mod.MODEL_FACTORIES[model_name]()
+    model.fit(Xtr, ytr)
+
+    preds = model.predict_proba(Xte)
+    auc_before = float(roc_auc_score(yte, preds))
+
+    result = audit_mod.audit_monotonicity(
+        model.predict_proba, Xte, mono, ranges,
+        max_people=MAX_PEOPLE, max_combos=MAX_COMBOS, seed=seed,
+    )
+
+    repaired = audit_mod.repaired_predict_proba(
+        model.predict_proba, Xte, mono, ranges, max_combos=MAX_COMBOS,
+    )
+    auc_after = float(roc_auc_score(yte, repaired))
+
+    out = {
+        "model": model_name,
+        "dataset": dataset_name,
+        "seed": seed,
+        "n_tested": result.n_tested,
+        "n_with_violation": result.n_with_violation,
+        "violation_rate": result.violation_rate,
+        "auc_before": auc_before,
+        "auc_after_repair": auc_after,
+        "auc_cost": auc_before - auc_after,
+        "examples": result.examples[:3],
+    }
+
+    out_dir = Path(DATA_DIR) / "results"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fname = out_dir / f"{model_name}__{dataset_name}__seed{seed}.json"
+    fname.write_text(json.dumps(out, default=_json_default))
+    volume.commit()
+    return out
+
+
+@app.function(
+    image=image, volumes={DATA_DIR: volume}, timeout=900, max_containers=6,
+)
+def run_classical_job(model_name: str, dataset_name: str, seed: int):
+    return _run_job(model_name, dataset_name, seed)
+
+
+@app.function(
+    image=image, volumes={DATA_DIR: volume}, gpu="T4", timeout=1800,
+    max_containers=2,
+)
+def run_foundation_job(model_name: str, dataset_name: str, seed: int):
+    return _run_job(model_name, dataset_name, seed)
+
+
+@app.local_entrypoint()
+def main():
+    print("Downloading datasets into the Modal volume...")
+    download_datasets.remote()
+
+    print("\n=== Phase 1: classical models (CPU, parallel) ===")
+    classical_jobs = list(itertools.product(CLASSICAL_MODELS, DATASETS, SEEDS))
+    for out in run_classical_job.starmap(classical_jobs):
+        print(
+            f"  {out['model']:10s} {out['dataset']:14s} seed={out['seed']} "
+            f"violation_rate={out['violation_rate']:.3f} "
+            f"auc_cost={out['auc_cost']:.4f}"
+        )
+
+    print(
+        "\nPhase 1 done. Check https://modal.com/settings/nevrekaraishwarya/usage "
+        "for the actual dollar cost so far before Phase 2 (GPU foundation models) "
+        "runs — it's the expensive part."
+    )
+    print("Re-run with RUN_PHASE2=1 to continue (see bottom of this file).")
+
+    import os
+    if os.environ.get("RUN_PHASE2") != "1":
+        return
+
+    print("\n=== Phase 2: foundation models (GPU, bounded parallel) ===")
+    foundation_jobs = list(itertools.product(FOUNDATION_MODELS, DATASETS, SEEDS))
+    for out in run_foundation_job.starmap(foundation_jobs):
+        print(
+            f"  {out['model']:10s} {out['dataset']:14s} seed={out['seed']} "
+            f"violation_rate={out['violation_rate']:.3f} "
+            f"auc_cost={out['auc_cost']:.4f}"
+        )
+
+    print("\nAll done. Results are in the 'monotone-credit-audit-data' Modal volume under /results.")
