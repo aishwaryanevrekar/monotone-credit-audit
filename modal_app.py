@@ -24,6 +24,8 @@ image = (
         "lightgbm", "xgboost", "catboost",
         "tabicl", "tabpfn", "tabdpt",
         "autogluon.tabular[mitra]",
+        "einx==0.4.3",  # pin: autogluon's resolver was pulling an einx build
+                        # incompatible with its own Mitra integration
     )
     .add_local_dir("src", remote_path="/root/src")
     .add_local_file("data/download_data.py", remote_path="/root/data/download_data.py")
@@ -79,40 +81,61 @@ def _run_job(model_name: str, dataset_name: str, seed: int):
 
     data_prep.RAW = Path(DATA_DIR) / "raw"
 
-    X, y, mono, ranges = data_prep.LOADERS[dataset_name]()
-    X = X.fillna(0)
-    Xtr, Xte, ytr, yte = train_test_split(
-        X, y, test_size=0.3, random_state=seed, stratify=y
-    )
+    try:
+        X, y, mono, ranges = data_prep.LOADERS[dataset_name]()
+        X = X.fillna(0)
+        Xtr, Xte, ytr, yte = train_test_split(
+            X, y, test_size=0.3, random_state=seed, stratify=y
+        )
 
-    model = models_mod.MODEL_FACTORIES[model_name]()
-    model.fit(Xtr, ytr)
+        model = models_mod.MODEL_FACTORIES[model_name]()
+        model.fit(Xtr, ytr)
 
-    preds = model.predict_proba(Xte)
-    auc_before = float(roc_auc_score(yte, preds))
+        preds = model.predict_proba(Xte)
+        auc_before = float(roc_auc_score(yte, preds))
 
-    result = audit_mod.audit_monotonicity(
-        model.predict_proba, Xte, mono, ranges,
-        max_people=MAX_PEOPLE, max_combos=MAX_COMBOS, seed=seed,
-    )
+        result = audit_mod.audit_monotonicity(
+            model.predict_proba, Xte, mono, ranges,
+            max_people=MAX_PEOPLE, max_combos=MAX_COMBOS, seed=seed,
+        )
 
-    repaired = audit_mod.repaired_predict_proba(
-        model.predict_proba, Xte, mono, ranges, max_combos=MAX_COMBOS,
-    )
-    auc_after = float(roc_auc_score(yte, repaired))
+        repaired = audit_mod.repaired_predict_proba(
+            model.predict_proba, Xte, mono, ranges, max_combos=MAX_COMBOS,
+        )
+        auc_after = float(roc_auc_score(yte, repaired))
 
-    out = {
-        "model": model_name,
-        "dataset": dataset_name,
-        "seed": seed,
-        "n_tested": result.n_tested,
-        "n_with_violation": result.n_with_violation,
-        "violation_rate": result.violation_rate,
-        "auc_before": auc_before,
-        "auc_after_repair": auc_after,
-        "auc_cost": auc_before - auc_after,
-        "examples": result.examples[:3],
-    }
+        out = {
+            "model": model_name,
+            "dataset": dataset_name,
+            "seed": seed,
+            "n_tested": result.n_tested,
+            "n_with_violation": result.n_with_violation,
+            "violation_rate": result.violation_rate,
+            "auc_before": auc_before,
+            "auc_after_repair": auc_after,
+            "auc_cost": auc_before - auc_after,
+            "examples": result.examples[:3],
+        }
+    except Exception as e:
+        # A single model/dataset combo failing (a real bug, a transient cloud
+        # issue) must never take down the other 35 jobs in the batch. Report
+        # it as data instead of raising, and don't mark it done: a later
+        # rerun (after a fix) will retry it, since no success file gets
+        # written for it below.
+        import traceback
+        err_out = {
+            "model": model_name,
+            "dataset": dataset_name,
+            "seed": seed,
+            "error": f"{type(e).__name__}: {e}",
+            "traceback": traceback.format_exc()[-2000:],
+        }
+        out_dir = Path(DATA_DIR) / "results"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        err_fname = out_dir / f"{model_name}__{dataset_name}__seed{seed}.error.json"
+        err_fname.write_text(json_mod.dumps(err_out, default=_json_default))
+        volume.commit()
+        return err_out
 
     out_dir = Path(DATA_DIR) / "results"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -144,7 +167,10 @@ def main():
 
     print("\n=== Phase 1: classical models (CPU, parallel) ===")
     classical_jobs = list(itertools.product(CLASSICAL_MODELS, DATASETS, SEEDS))
-    for out in run_classical_job.starmap(classical_jobs):
+    for out in run_classical_job.starmap(classical_jobs, return_exceptions=True):
+        if isinstance(out, BaseException) or "error" in out:
+            print(f"  FAILED {out}")
+            continue
         print(
             f"  {out['model']:10s} {out['dataset']:14s} seed={out['seed']} "
             f"violation_rate={out['violation_rate']:.3f} "
@@ -164,7 +190,10 @@ def main():
 
     print("\n=== Phase 2: foundation models (GPU, bounded parallel) ===")
     foundation_jobs = list(itertools.product(FOUNDATION_MODELS, DATASETS, SEEDS))
-    for out in run_foundation_job.starmap(foundation_jobs):
+    for out in run_foundation_job.starmap(foundation_jobs, return_exceptions=True):
+        if isinstance(out, BaseException) or "error" in out:
+            print(f"  FAILED {out}")
+            continue
         print(
             f"  {out['model']:10s} {out['dataset']:14s} seed={out['seed']} "
             f"violation_rate={out['violation_rate']:.3f} "

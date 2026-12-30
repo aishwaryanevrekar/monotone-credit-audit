@@ -69,6 +69,12 @@ class TabPFNModel:
         from tabpfn.constants import ModelVersion
         self.model = TabPFNClassifier.create_default_for_version(ModelVersion.V2)
         self.model.device = "cpu"
+        # TabPFN officially supports at most 10,000 training samples; the two
+        # larger datasets here (Taiwan, Give Me Some Credit) exceed that, so
+        # subsample down to the supported limit rather than silently erroring.
+        if len(X) > 10_000:
+            X = X.sample(n=10_000, random_state=0)
+            y = y.loc[X.index]
         self.model.fit(X.to_numpy(dtype=float), y.to_numpy())
         self._columns = list(X.columns)
         return self
