@@ -1,0 +1,136 @@
+"""Unified wrappers: every model exposes .fit(X_train, y_train) and
+.predict_proba(X) -> 1-D np.array of P(y=1), taking a pandas DataFrame with
+numeric columns (categoricals must already be numeric-encoded by the caller).
+"""
+import numpy as np
+
+
+class ClassicalModel:
+    """Wraps LightGBM / XGBoost / CatBoost / sklearn-style classifiers that
+    already expose .fit and .predict_proba."""
+
+    def __init__(self, kind, **kwargs):
+        self.kind = kind
+        self.kwargs = kwargs
+        self.model = None
+
+    def fit(self, X, y):
+        if self.kind == "lightgbm":
+            from lightgbm import LGBMClassifier
+            self.model = LGBMClassifier(verbosity=-1, **self.kwargs)
+        elif self.kind == "xgboost":
+            from xgboost import XGBClassifier
+            self.model = XGBClassifier(eval_metric="logloss", **self.kwargs)
+        elif self.kind == "catboost":
+            from catboost import CatBoostClassifier
+            self.model = CatBoostClassifier(verbose=False, **self.kwargs)
+        elif self.kind == "logistic":
+            from sklearn.linear_model import LogisticRegression
+            self.model = LogisticRegression(max_iter=2000, **self.kwargs)
+        elif self.kind == "mlp":
+            from sklearn.neural_network import MLPClassifier
+            self.model = MLPClassifier(hidden_layer_sizes=(64, 32), max_iter=500, **self.kwargs)
+        else:
+            raise ValueError(self.kind)
+        self.model.fit(X, y)
+        self._columns = list(X.columns)
+        return self
+
+    def predict_proba(self, X):
+        return self.model.predict_proba(X[self._columns])[:, 1]
+
+
+class TabICLModel:
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+
+    def fit(self, X, y):
+        from tabicl import TabICLClassifier
+        self.model = TabICLClassifier(device="cpu", **self.kwargs)
+        self.model.fit(X.to_numpy(dtype=float), y.to_numpy())
+        self._columns = list(X.columns)
+        return self
+
+    def predict_proba(self, X):
+        p = self.model.predict_proba(X[self._columns].to_numpy(dtype=float))
+        return p[:, 1]
+
+
+class TabPFNModel:
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+
+    def fit(self, X, y):
+        # Use the v2 checkpoint explicitly: it's Apache-2.0 + attribution
+        # (ungated). Newer v2.5/v3/v3.5 checkpoints require a click-through
+        # non-commercial license via a PriorLabs account, which this project
+        # deliberately avoids (no sign-ins).
+        from tabpfn import TabPFNClassifier
+        from tabpfn.constants import ModelVersion
+        self.model = TabPFNClassifier.create_default_for_version(ModelVersion.V2)
+        self.model.device = "cpu"
+        self.model.fit(X.to_numpy(dtype=float), y.to_numpy())
+        self._columns = list(X.columns)
+        return self
+
+    def predict_proba(self, X):
+        p = self.model.predict_proba(X[self._columns].to_numpy(dtype=float))
+        return p[:, 1]
+
+
+class TabDPTModel:
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+
+    def fit(self, X, y):
+        from tabdpt import TabDPTClassifier
+        self.model = TabDPTClassifier(device="cpu")
+        self.model.fit(X.to_numpy(dtype=float), y.to_numpy())
+        self._columns = list(X.columns)
+        return self
+
+    def predict_proba(self, X):
+        p = self.model.ensemble_predict_proba(
+            X[self._columns].to_numpy(dtype=float),
+            n_ensembles=self.kwargs.get("n_ensembles", 8),
+            context_size=self.kwargs.get("context_size", None),
+            seed=self.kwargs.get("seed", 42),
+        )
+        return p[:, 1]
+
+
+class MitraModel:
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+
+    def fit(self, X, y):
+        from autogluon.tabular import TabularDataset, TabularPredictor
+        import pandas as pd
+        self._columns = list(X.columns)
+        train = X.copy()
+        train["__target__"] = y.values
+        self.predictor = TabularPredictor(label="__target__", verbosity=0).fit(
+            TabularDataset(train), hyperparameters={"MITRA": {"fine_tune": False}},
+            # AutoGluon's memory estimate for Mitra is conservative and refuses to
+            # even try on machines with <8GB free RAM; override it since the actual
+            # usage on small tabular data is well within what's available.
+            ag_args_fit={"ag.max_memory_usage_ratio": 3.0},
+        )
+        return self
+
+    def predict_proba(self, X):
+        p = self.predictor.predict_proba(X[self._columns])
+        return p.iloc[:, 1].to_numpy()
+
+
+MODEL_FACTORIES = {
+    "lightgbm": lambda: ClassicalModel("lightgbm"),
+    "xgboost": lambda: ClassicalModel("xgboost"),
+    "catboost": lambda: ClassicalModel("catboost"),
+    "logistic": lambda: ClassicalModel("logistic"),
+    "mlp": lambda: ClassicalModel("mlp"),
+    "tabicl": lambda: TabICLModel(),
+    "tabpfn": lambda: TabPFNModel(),
+    "tabdpt": lambda: TabDPTModel(),
+    "mitra": lambda: MitraModel(),
+}
