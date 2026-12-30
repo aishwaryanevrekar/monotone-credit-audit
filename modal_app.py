@@ -101,12 +101,19 @@ def _run_job(model_name: str, dataset_name: str, seed: int):
         Xtr, Xte, ytr, yte = train_test_split(
             X, y, test_size=0.3, random_state=seed, stratify=y
         )
-        if model_name in FOUNDATION_MODELS and len(Xte) > MAX_PEOPLE:
+        max_people, max_combos = MAX_PEOPLE, MAX_COMBOS
+        if model_name == "tabicl" and dataset_name != "german":
+            # TabICL on the 2 largest datasets was looping in GPU OOM
+            # retries for 90+ minutes with zero completions even on a 24GB
+            # L4 - its per-prediction attention cost is too heavy at this
+            # scale. Shrink the audit itself so it actually finishes.
+            max_people, max_combos = 60, 64
+        if model_name in FOUNDATION_MODELS and len(Xte) > max_people:
             # In-context models score every test row in one attention pass,
             # so a 10k+-row test split (the larger datasets here) OOMs the
             # GPU even with the training context already capped. Subsample
             # the test set itself to the same scale as the audit.
-            Xte = Xte.sample(n=MAX_PEOPLE, random_state=seed)
+            Xte = Xte.sample(n=max_people, random_state=seed)
             yte = yte.loc[Xte.index]
 
         model = models_mod.MODEL_FACTORIES[model_name]()
@@ -117,11 +124,11 @@ def _run_job(model_name: str, dataset_name: str, seed: int):
 
         result = audit_mod.audit_monotonicity(
             model.predict_proba, Xte, mono, ranges,
-            max_people=MAX_PEOPLE, max_combos=MAX_COMBOS, seed=seed,
+            max_people=max_people, max_combos=max_combos, seed=seed,
         )
 
         repaired = audit_mod.repaired_predict_proba(
-            model.predict_proba, Xte, mono, ranges, max_combos=MAX_COMBOS,
+            model.predict_proba, Xte, mono, ranges, max_combos=max_combos,
         )
         auc_after = float(roc_auc_score(yte, repaired))
 
