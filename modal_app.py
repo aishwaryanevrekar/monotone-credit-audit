@@ -102,12 +102,6 @@ def _run_job(model_name: str, dataset_name: str, seed: int):
             X, y, test_size=0.3, random_state=seed, stratify=y
         )
         max_people, max_combos = MAX_PEOPLE, MAX_COMBOS
-        if model_name == "tabicl" and dataset_name != "german":
-            # TabICL on the 2 largest datasets was looping in GPU OOM
-            # retries for 90+ minutes with zero completions even on a 24GB
-            # L4 - its per-prediction attention cost is too heavy at this
-            # scale. Shrink the audit itself so it actually finishes.
-            max_people, max_combos = 60, 64
         if model_name in FOUNDATION_MODELS and len(Xte) > max_people:
             # In-context models score every test row in one attention pass,
             # so a 10k+-row test split (the larger datasets here) OOMs the
@@ -200,9 +194,10 @@ def run_classical_job(model_name: str, dataset_name: str, seed: int):
 @app.function(
     # L4 has 24GB VRAM vs T4's 16GB (~37% pricier: $0.74/hr vs $0.54/hr) —
     # the real fix for the recurring OOM crashes on the larger datasets.
-    # 7200s: TabICL on the 2 largest datasets still exceeded 3600s —
-    # consistently the slowest of the 3 models at exhaustive-audit scale.
-    image=image, volumes={DATA_DIR: volume}, gpu="L4", timeout=7200,
+    # A100 40GB: L4's 24GB still wasn't enough for TabICL's attention cost
+    # at full scale on the 2 largest datasets (~$2.19/hr vs L4's $0.74/hr,
+    # but only for the few jobs left, well within budget).
+    image=image, volumes={DATA_DIR: volume}, gpu="A100-40GB", timeout=7200,
     max_containers=20,
     secrets=[modal.Secret.from_name("huggingface-secret")],
 )
