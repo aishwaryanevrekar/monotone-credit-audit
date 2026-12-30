@@ -70,6 +70,41 @@ loop, no gradient updates, just one forward pass through a transformer. New
 as of 2022–2026, and nobody had checked if they respect a rule classical
 credit models are built to guarantee.
 
+## 🎓 Train/test split, explained simply
+
+Every model here gets evaluated the same honest way — split the data, never
+test on what the model already saw the answer for — but what "training"
+*means* is different for the two kinds of model:
+
+- **Classical models** (XGBoost, LightGBM, CatBoost, Logistic Regression,
+  MLP): like a student studying from scratch for *this* exam. Learns from
+  practice questions (**training rows**), builds its own understanding from
+  zero, then answers new, unseen questions (**test rows**).
+- **Foundation models** (TabPFN, TabICL, Mitra): like a genius who's already
+  solved millions of similar exams before ("pretrained") and learns nothing
+  new today. It's just shown a few solved example questions *from this exam*
+  (the **training rows** — not studied, just handed over as reference), then
+  answers the remaining, unseen questions (**test rows**) using its general
+  skill plus those examples as a cheat-sheet.
+
+**Why split at all if the foundation models aren't "learning"?** Because we
+still have to check they can predict correctly on people they weren't shown
+the answer for — testing them only on people they already saw would be
+meaningless. The split exists to keep the test fair, not because every model
+trains the same way.
+
+Concretely, for each of the 3 datasets, every model gets a 70% train / 30%
+test split (repeated for 3 random seeds). Classical models use the full
+split; foundation models cap the training context at 10,000 rows and the
+test rows actually scored at 300, since showing 150,000 rows as "context"
+at once isn't something a GPU can hold in memory.
+
+**No `model.pt` file anywhere in this repo, and that's expected** — for
+foundation models, nothing gets learned or saved; their weights were
+pretrained by someone else, downloaded fresh from Hugging Face each run, and
+reused unchanged for every dataset. "Fit," for these, just means "show it
+this dataset's rows as its prompt," not "update its weights."
+
 ## 🔍 How it works
 
 ```mermaid
