@@ -62,6 +62,12 @@ class TabICLModel:
 
     def fit(self, X, y):
         from tabicl import TabICLClassifier
+        # In-context models attend over every training row at inference time,
+        # so a 100k+ row context (the larger datasets here) blows up GPU
+        # memory. Cap it the same way as TabPFN/Mitra.
+        if len(X) > 10_000:
+            X = X.sample(n=10_000, random_state=0)
+            y = y.loc[X.index]
         self.model = TabICLClassifier(device=_device(), **self.kwargs)
         self.model.fit(X.to_numpy(dtype=float), y.to_numpy())
         self._columns = list(X.columns)
@@ -106,6 +112,10 @@ class TabDPTModel:
 
     def fit(self, X, y):
         from tabdpt import TabDPTClassifier
+        # Same in-context memory issue as TabICL/TabPFN on the larger datasets.
+        if len(X) > 10_000:
+            X = X.sample(n=10_000, random_state=0)
+            y = y.loc[X.index]
         self.model = TabDPTClassifier(device=_device())
         self.model.fit(X.to_numpy(dtype=float), y.to_numpy())
         self._columns = list(X.columns)
